@@ -306,6 +306,36 @@ export function PreviewOverlay({ frame, transform, onLive, onCommit, onPick, tex
       }
     : null
 
+  // A picture made much bigger than the frame can put a handle past the edge of the preview area, out of reach.
+  // Such a handle is kept just inside the area, so it can always be grabbed; dragging it still moves the real edge.
+  // Only for a box that is not turned (a turned one keeps its handles on its own corners).
+  const FRAC: Record<string, [number, number]> = { nw: [0, 0], n: [0.5, 0], ne: [1, 0], e: [1, 0.5], se: [1, 1], s: [0.5, 1], sw: [0, 1], w: [0, 0.5], rot: [0.5, 0] }
+  function gripStyle(h: string): React.CSSProperties | undefined {
+    const el = ref.current
+    const area = el?.closest('.stage-box')
+    if (!transform || !el || !area || Math.abs(transform.rotation % 360) > 0.01) return undefined
+    const r = el.getBoundingClientRect()
+    const a = area.getBoundingClientRect()
+    if (!r.width || !r.height) return undefined
+    const k = r.width / frame.w // screen pixels per frame pixel
+    const x0 = transform.x - transform.w / 2
+    const y0 = transform.y - transform.h / 2
+    const [u, v] = FRAC[h]
+    const fx = x0 + u * transform.w
+    const fy = y0 + v * transform.h
+    const pad = 10 / k
+    const top = h === 'rot' ? 34 / k : 0 // the turn grip sits above the top edge
+    const minX = (a.left - r.left) / k + pad, maxX = (a.right - r.left) / k - pad
+    const minY = (a.top - r.top) / k + pad + top, maxY = (a.bottom - r.top) / k - pad
+    const cx = Math.min(Math.max(fx, minX), maxX)
+    const cy = Math.min(Math.max(fy, minY), maxY)
+    if (Math.abs(cx - fx) < 1e-6 && Math.abs(cy - fy) < 1e-6) return undefined
+    const px = ((cx - x0) / transform.w) * 100
+    const py = ((cy - y0) / transform.h) * 100
+    const half = h === 'rot' ? 7 : 6
+    return { left: `calc(${px}% - ${half}px)`, top: `calc(${py}% - ${h === 'rot' ? 34 : half}px)`, right: 'auto', bottom: 'auto' }
+  }
+
   return (
     <div
       className="overlay"
@@ -339,8 +369,8 @@ export function PreviewOverlay({ frame, transform, onLive, onCommit, onPick, tex
             </>
           ) : (
             <>
-              {HANDLES.map((h) => <span key={h} className={`grip ${h}`} onPointerDown={start(h)} />)}
-              <span className="grip rot" title="Drag to turn. Shift turns in steps of 15°" onPointerDown={start('rot')} />
+              {HANDLES.map((h) => <span key={h} className={`grip ${h}`} style={gripStyle(h)} onPointerDown={start(h)} />)}
+              <span className="grip rot" style={gripStyle('rot')} title="Drag to turn. Shift turns in steps of 15°" onPointerDown={start('rot')} />
             </>
           )}
         </div>

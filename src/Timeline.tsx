@@ -254,7 +254,14 @@ export function Timeline(p: Props) {
   }
 
   function onPointerMove(ev: React.PointerEvent) {
+    const before = lastMove.current
     lastMove.current = { clientX: ev.clientX, clientY: ev.clientY }
+    // The mouse moves with no button held, so the letting go was missed somewhere: the drag ends here, where the
+    // mouse last was while held, and the playhead (or a clip, or an edge) never follows a mouse that is not holding it.
+    if (dragRef.current && ev.nativeEvent.isTrusted && ev.buttons === 0) {
+      onPointerUp((before ?? { clientX: ev.clientX, clientY: ev.clientY }) as React.PointerEvent)
+      return
+    }
     moveTo(ev.clientX, ev.clientY)
     if (edgeLoop.current === null) edgeLoop.current = requestAnimationFrame(edgeScroll)
   }
@@ -405,6 +412,24 @@ export function Timeline(p: Props) {
     setDrag(null)
     setSnapLine(null)
   }
+
+  // Letting go anywhere ends a drag, not only over the timeline: over the preview, the layer names or outside the
+  // window too. Before, a let-go there was missed and the playhead stuck to the mouse until the next click.
+  // A press the browser calls off counts as letting go. If the timeline saw the let-go first, the drag is
+  // already over and this does nothing.
+  const upRef = useRef(onPointerUp)
+  upRef.current = onPointerUp
+  const dragging = drag !== null
+  useEffect(() => {
+    if (!dragging) return
+    const up = (e: PointerEvent) => { if (dragRef.current) upRef.current(e as unknown as React.PointerEvent) }
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    return () => {
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+  }, [dragging])
 
   // Clips the box touches. The box is kept in screen pixels as they were when the drag began.
   function boxHits(d: Extract<Drag, { kind: 'box' }>): string[] {

@@ -62,7 +62,7 @@ import { autoLook, NEUTRAL, type Look } from './look'
 import { buildOverview, type Overview } from './overview'
 import {
   activeVideo, type Placed, addMarker, addTrack, appendToMain, pruneEmptyTracks, closeGap, duration as projectDuration, emptyProject, findPlaced, FRAMES, gapAt, groupOf, insertAfter,
-  isLocked, layout, moveClip, newId, placeOnLayer, removeClip, removeMarker, removeTrack, reserveIdsIn, rippleDelete, setGroup, shiftAfter, sourceAt,
+  isLocked, layout, moveClip, newId, placeOnLayer, removeClip, removeMarker, removeTrack, reserveIdsIn, rippleDelete, setGroup, sourceAt,
   fitTransform, sourceSize, splitClip, transformOf, updateClip, updateMarker, updateTrack, type Clip, type Project, type Source, type Transform,
   trackedPoint, insertOnMain, insertMainAt, overwriteOnMain, localAt, DEFAULT_KEY, DEFAULT_SHADE, DEFAULT_MASK, type Mask, type Matte, NO_FX, NO_SFX, addKeyAt, placeAt, transformAt, type Ease, shown, TRANSITIONS, type Transition,
 } from './model'
@@ -1416,6 +1416,16 @@ export default function App() {
 
   // ---- The right-click menus ----
 
+  // Duplicate: on the main track the copy goes next in line, as before. On a layer nothing is pushed along: the copy
+  // goes right after the clip if it fits in the space there, else on the first layer above with room, else on a new
+  // layer at the very top.
+  function duplicateClip(id: string, copy: Clip): Project {
+    const pl = findPlaced(project, id)
+    if (!pl) return project
+    if (pl.kind === 'video' && pl.trackIndex === 0) return insertAfter(project, id, copy)
+    return placeOnLayer(project, copy, pl.kind, pl.trackIndex, pl.end)
+  }
+
   // Freeze frame: the picture at the playhead held for two seconds, cut into the clip at that point.
   async function freezeFrame(id: string) {
     const pl = findPlaced(project, id)
@@ -1438,14 +1448,15 @@ export default function App() {
         transform: transformOf(project.frame, sources, pl.clip), look: pl.clip.look, border: pl.clip.border,
       }
       let next: Project
-      if (t - pl.start < 0.1) {
+      const main = pl.kind === 'video' && pl.trackIndex === 0
+      if (!main) {
+        // On a layer nothing is pushed along: the still goes at that moment on the clip's own layer if it fits
+        // there, else on the first layer above with room, else on a new layer at the very top.
+        const at = t - pl.start < 0.1 ? pl.start : pl.end - t < 0.1 ? pl.end : t
+        next = placeOnLayer(project, still, pl.kind, pl.trackIndex, at)
+      } else if (t - pl.start < 0.1) {
         // At the very start: the still goes in front of the clip.
-        if (pl.kind === 'video' && pl.trackIndex === 0) {
-          next = { ...project, video: project.video.map((tr, i) => (i ? tr : { ...tr, clips: tr.clips.flatMap((c) => (c.id === id ? [still, c] : [c])) })) }
-        } else {
-          next = shiftAfter(project, pl.kind, pl.trackIndex, pl.start, 2)
-          next = placeOnLayer(next, still, pl.kind, pl.trackIndex, pl.start)
-        }
+        next = { ...project, video: project.video.map((tr, i) => (i ? tr : { ...tr, clips: tr.clips.flatMap((c) => (c.id === id ? [still, c] : [c])) })) }
       } else if (pl.end - t < 0.1) {
         next = insertAfter(project, id, still)
       } else {
@@ -2101,7 +2112,7 @@ export default function App() {
     const grouped = sel.some((i) => findPlaced(project, i)?.clip.group)
     setMenu({
       x, y, items: [
-        { label: 'Duplicate', hint: 'a copy right after it', disabled: locked, onClick: () => commit(insertAfter(project, id, { ...structuredClone(c), id: newId('c'), group: undefined })) },
+        { label: 'Duplicate', hint: 'a copy right after it', disabled: locked, onClick: () => commit(duplicateClip(id, { ...structuredClone(c), id: newId('c'), group: undefined })) },
         'line',
         { label: 'Freeze frame here', hint: 'at the playhead', disabled: c.kind !== 'media' || pl.kind !== 'video' || !under || locked, onClick: () => freezeFrame(id) },
         { label: c.kind === 'image' ? 'Replace picture…' : 'Replace clip…', hint: 'keeps its edits', disabled: (c.kind !== 'media' && c.kind !== 'image') || locked, onClick: () => replaceClip(id) },

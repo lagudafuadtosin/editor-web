@@ -5,7 +5,7 @@ import { KEY_ACTIONS, keyName, loadKeys, saveKeys, type KeyAction } from './keys
 
 // The Help and About menus in the top bar, and the pages they open.
 
-export const VERSION = '1.0.1'
+export const VERSION = '1.1.0'
 
 type Page = 'shortcuts' | 'guide' | 'about' | 'licences' | 'privacy' | 'terms'
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, X } from 'lucide-react'
 import licences from './licences.json'
+import { KEY_ACTIONS, keyName, loadKeys, saveKeys, type KeyAction } from './keys'
 
 // The Help and About menus in the top bar, and the pages they open.
 
@@ -89,20 +90,62 @@ function emailSupport() {
   window.location.href = `mailto:${SUPPORT}?subject=${encodeURIComponent('Vid Editor problem')}&body=${encodeURIComponent(body)}`
 }
 
+// The keys that can be changed are in Your keys; these stay as they are.
 const SHORTCUTS: [string, string][] = [
-  ['Space', 'Play or pause'],
   ['Left / Right', 'One frame back or forward'],
   ['Shift + Left / Right', 'One second back or forward'],
-  ['S', 'Split the selected clip at the playhead'],
-  ['Delete', 'Remove the selected clip'],
   ['Ctrl + Z', 'Undo'],
   ['Ctrl + Y  or  Ctrl + Shift + Z', 'Redo'],
-  ['+ / −', 'Zoom the timeline in or out'],
   ['Arrows (after clicking the picture)', 'Nudge the selected picture 1 pixel (Shift: 10)'],
   ['Teleprompter: Space', 'Pause or carry on scrolling'],
   ['Teleprompter: Up / Down', 'Faster or slower'],
   ['Teleprompter: Esc', 'Stop recording'],
 ]
+
+// The keys the person can change: press Change, then the key they want.
+function YourKeys() {
+  const [keys, setKeys] = useState(loadKeys)
+  const [waiting, setWaiting] = useState<KeyAction | null>(null)
+  useEffect(() => {
+    if (!waiting) return
+    const take = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopImmediatePropagation() // the key is being chosen: it must not also split, play or close the page
+      if (e.code === 'Escape') {
+        setWaiting(null)
+        return
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(Shift|Control|Alt|Meta)/.test(e.code)) return
+      // A key can only do one thing: whatever had it before is given this action's old key.
+      const next = { ...keys }
+      const clash = KEY_ACTIONS.find((a) => a.id !== waiting && next[a.id] === e.code)
+      if (clash) next[clash.id] = keys[waiting]
+      next[waiting] = e.code
+      setKeys(next)
+      saveKeys(next)
+      setWaiting(null)
+    }
+    window.addEventListener('keydown', take, true)
+    return () => window.removeEventListener('keydown', take, true)
+  }, [waiting, keys])
+  return (
+    <>
+      <h3>Your keys</h3>
+      <table className="keys">
+        <tbody>
+          {KEY_ACTIONS.map((a) => (
+            <tr key={a.id}>
+              <th><kbd>{waiting === a.id ? 'Press a key…' : keyName(keys[a.id])}</kbd></th>
+              <td>{a.label}</td>
+              <td><button className="link" onClick={() => setWaiting(waiting === a.id ? null : a.id)}>{waiting === a.id ? 'Cancel' : 'Change'}</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button className="link" onClick={() => { const d = Object.fromEntries(KEY_ACTIONS.map((a) => [a.id, a.code])) as Record<KeyAction, string>; setKeys(d); saveKeys(d) }}>Put them all back</button>
+    </>
+  )
+}
 
 function InfoPage({ page, onClose }: { page: Page; onClose: () => void }) {
   useEffect(() => {
@@ -122,9 +165,13 @@ function InfoPage({ page, onClose }: { page: Page; onClose: () => void }) {
         </div>
         <div className="info-body">
           {page === 'shortcuts' && (
-            <table className="keys">
-              <tbody>{SHORTCUTS.map(([k, v]) => <tr key={k}><th><kbd>{k}</kbd></th><td>{v}</td></tr>)}</tbody>
-            </table>
+            <>
+              <YourKeys />
+              <h3>Everything else</h3>
+              <table className="keys">
+                <tbody>{SHORTCUTS.map(([k, v]) => <tr key={k}><th><kbd>{k}</kbd></th><td>{v}</td></tr>)}</tbody>
+              </table>
+            </>
           )}
 
           {page === 'guide' && (

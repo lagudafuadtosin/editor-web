@@ -9,10 +9,11 @@ const fmt = (t: number) => {
 }
 
 // Slow motion or fast forward for the selected clip only, shown in percent like Rush (100% = as recorded).
-export function SpeedPanel({ speed, keepPitch, sourceLength, onSet, onLive, onCommit, onKeepPitch, ramp, onRamp, onRampLive, onReverse, reversing }: {
+export function SpeedPanel({ speed, keepPitch, sourceLength, count = 1, onSet, onLive, onCommit, onKeepPitch, ramp, onRamp, onRampLive, onReverse, reversing }: {
   speed: number
   keepPitch: boolean
   sourceLength: number // the clip's stretch of source, in seconds
+  count?: number // how many picked clips the change goes to
   onSet: (s: number) => void
   onLive: (s: number) => void
   onCommit: () => void
@@ -53,7 +54,7 @@ export function SpeedPanel({ speed, keepPitch, sourceLength, onSet, onLive, onCo
       </label>
       {speed > 4 && <p className="warn-note">Very fast: speech won't be understandable at this speed. You may want to turn this clip's volume down in Sound.</p>}
       <p className="note">
-        This clip only. Length on the timeline: {fmt(sourceLength / speed)}{speed !== 1 ? ` (was ${fmt(sourceLength)})` : ''}
+        {count > 1 ? `All ${count} picked clips. This one's length` : 'This clip only. Length'} on the timeline: {fmt(sourceLength / speed)}{speed !== 1 ? ` (was ${fmt(sourceLength)})` : ''}
       </p>
       {IS_WEB ? (
         <AppMore what="speed ramps, playing a clip backwards" />

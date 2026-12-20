@@ -1332,6 +1332,15 @@ export default function App() {
     return next
   }
 
+  // A change in the Speed panel goes to every picked video or sound clip, not just the one clicked last.
+  function updateSpeed(p: Project, patch: Partial<Clip>): Project {
+    const ids = selection(p).filter((id) => findPlaced(p, id)?.clip.kind === 'media')
+    if (!ids.length) return selectedId ? updateClip(p, selectedId, patch) : p
+    let next = p
+    for (const id of ids) next = updateClip(next, id, patch)
+    return next
+  }
+
   // A change in the Sound panel goes to every picked clip that has sound, not just the first one.
   // Fades are kept to half of each clip's own length.
   function updateSound(p: Project, patch: Partial<Clip>): Project {
@@ -2228,7 +2237,22 @@ export default function App() {
     } else next = moveClip(next, id, kind, trackIndex, start, mainIndex)
     const after = findPlaced(next, id)
     const d = after && before ? after.start - before.start : 0
-    for (const o of followers) next = placeOnLayer(next, o.clip, o.kind, o.trackIndex, o.start + d)
+    // A clip dragged from one layer to another takes the other picked clips of its kind with it, the same number
+    // of layers up or down, so several picked clips move to the layer below together, not one by one.
+    const layerShift = before && after && before.kind === after.kind && !(before.kind === 'video' && before.trackIndex === 0) ? after.trackIndex - before.trackIndex : 0
+    const toMain: Placed[] = []
+    for (const o of followers) {
+      const target = o.kind === after?.kind ? o.trackIndex + layerShift : o.trackIndex
+      if (o.kind === 'video' && target < 1 && layerShift < 0) toMain.push(o)
+      else next = placeOnLayer(next, o.clip, o.kind, Math.max(o.kind === 'video' ? 1 : 0, target), o.start + d)
+    }
+    // Those pushed below Layer 1 join the main track right after the dragged clip, in the order they were in.
+    if (toMain.length && after && onMain(after)) {
+      const clips = next.video[0].clips.slice()
+      const at = clips.findIndex((c) => c.id === id) + 1
+      clips.splice(at, 0, ...toMain.sort((a, b) => a.start - b.start).map((o) => o.clip))
+      next = { ...next, video: next.video.map((t, i) => (i ? t : { ...t, clips })) }
+    } else for (const o of toMain) next = placeOnLayer(next, o.clip, o.kind, 1, o.start + d)
     commit(pruneEmptyTracks(next))
   }
 
@@ -2883,13 +2907,14 @@ export default function App() {
                     speed={selected.speed ?? 1}
                     keepPitch={selected.keepPitch !== false}
                     sourceLength={selected.out - selected.in}
-                    onSet={(speed) => commit(updateClip(project, selected.id, { speed }))}
-                    onLive={(speed) => live((p) => updateClip(p, selected.id, { speed }))}
+                    count={Math.max(1, selection().filter((id) => findPlaced(project, id)?.clip.kind === 'media').length)}
+                    onSet={(speed) => commit(updateSpeed(project, { speed }))}
+                    onLive={(speed) => live((p) => updateSpeed(p, { speed }))}
                     onCommit={commitLive}
-                    onKeepPitch={(keepPitch) => commit(updateClip(project, selected.id, { keepPitch }))}
+                    onKeepPitch={(keepPitch) => commit(updateSpeed(project, { keepPitch }))}
                     ramp={selected.ramp}
-                    onRamp={(ramp) => commit(updateClip(project, selected.id, { ramp }))}
-                    onRampLive={(ramp) => live((p) => updateClip(p, selected.id, { ramp }))}
+                    onRamp={(ramp) => commit(updateSpeed(project, { ramp }))}
+                    onRampLive={(ramp) => live((p) => updateSpeed(p, { ramp }))}
                     onReverse={() => reverseClip(selected.id)}
                     reversing={reversing}
                   />

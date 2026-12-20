@@ -253,16 +253,26 @@ export function Timeline(p: Props) {
     edgeLoop.current = requestAnimationFrame(edgeScroll)
   }
 
+  // A mouse can report hundreds of moves a second and each one redrew the whole timeline, so a drag fell behind
+  // the mouse. Moves are now gathered and drawn once per screen frame, at the latest position.
+  const moveFrame = useRef<number | null>(null)
   function onPointerMove(ev: React.PointerEvent) {
     const before = lastMove.current
     lastMove.current = { clientX: ev.clientX, clientY: ev.clientY }
+    if (!dragRef.current) return
     // The mouse moves with no button held, so the letting go was missed somewhere: the drag ends here, where the
     // mouse last was while held, and the playhead (or a clip, or an edge) never follows a mouse that is not holding it.
-    if (dragRef.current && ev.nativeEvent.isTrusted && ev.buttons === 0) {
+    if (ev.nativeEvent.isTrusted && ev.buttons === 0) {
       onPointerUp((before ?? { clientX: ev.clientX, clientY: ev.clientY }) as React.PointerEvent)
       return
     }
-    moveTo(ev.clientX, ev.clientY)
+    if (moveFrame.current === null) {
+      moveFrame.current = requestAnimationFrame(() => {
+        moveFrame.current = null
+        const m = lastMove.current
+        if (m) moveTo(m.clientX, m.clientY)
+      })
+    }
     if (edgeLoop.current === null) edgeLoop.current = requestAnimationFrame(edgeScroll)
   }
 
@@ -382,7 +392,11 @@ export function Timeline(p: Props) {
     const d = dragRef.current
     if (edgeLoop.current !== null) cancelAnimationFrame(edgeLoop.current)
     edgeLoop.current = null
+    if (moveFrame.current !== null) cancelAnimationFrame(moveFrame.current)
+    moveFrame.current = null
     if (!d) return
+    // The last move before letting go is drawn first, so a trim or fade ends exactly where the mouse is.
+    if (d.kind !== 'move' && d.kind !== 'box') moveTo(ev.clientX, ev.clientY)
     const e = { clientX: ev.clientX + scrolled(), clientY: ev.clientY }
     if (d.kind === 'box') {
       if (Math.abs(e.clientX - d.x0) < 5 && Math.abs(e.clientY - d.y0) < 5) {
@@ -512,6 +526,14 @@ export function Timeline(p: Props) {
     const dragging = drag?.kind === 'move' && drag.moved && drag.id === c.id
     // The other picked clips on layers and sound tracks slide along with the one being dragged.
     const following = drag?.kind === 'move' && drag.moved && drag.id !== c.id && (p.selectedId === c.id || p.extraIds.includes(c.id)) && [p.selectedId, ...p.extraIds].includes(drag.id)
+    // When the dragged clip goes up or down layers, the others of its kind show going the same number of layers.
+    let followY = 0
+    if (following && ghost && !ghost.above && ghost.row.kind === pl.kind && ghost.pl.kind === pl.kind && !(ghost.pl.kind === 'video' && ghost.pl.trackIndex === 0) && !(row.kind === 'video' && row.index === 0)) {
+      const shift = ghost.row.index - ghost.pl.trackIndex
+      const min = pl.kind === 'video' ? 1 : 0
+      const to = rows.find((r) => r.kind === pl.kind && r.index === Math.max(min, pl.trackIndex + shift))
+      if (to) followY = rowTop(to) - rowTop(row)
+    }
     const w = Math.max(4, (pl.end - pl.start) * p.pxPerSec - 2)
     const main = row.kind === 'video' && row.index === 0
     const max = maxOut(c)
@@ -557,7 +579,7 @@ export function Timeline(p: Props) {
       <div
         key={c.id}
         className={`clip${p.selectedId === c.id ? ' selected' : ''}${p.extraIds.includes(c.id) || boxIds.includes(c.id) ? ' also-selected' : ''}${dragging ? ' dragging' : ''}${c.kind === 'color' ? ' color-clip' : ''}${locked ? ' locked' : ''}${c.group ? ' grouped' : ''}`}
-        style={{ left: pl.start * p.pxPerSec + 1, width: w, height: row.height - 4, background: color, filter: index % 2 && c.kind !== 'color' ? 'brightness(0.85)' : undefined, transform: following && drag?.kind === 'move' ? `translateX(${drag.x - drag.x0}px)` : undefined, opacity: following ? 0.7 : undefined }}
+        style={{ left: pl.start * p.pxPerSec + 1, width: w, height: row.height - 4, background: color, filter: index % 2 && c.kind !== 'color' ? 'brightness(0.85)' : undefined, transform: following && drag?.kind === 'move' ? `translate(${drag.x - drag.x0}px, ${followY}px)` : undefined, opacity: following ? 0.7 : undefined }}
         onPointerDown={(e) => {
           if (e.button !== 0) return
           if (e.ctrlKey || e.metaKey) {
